@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8">
+    <meta name="theme-color" content="#000000">
+    <!--
+      This viewport works for phones with notches.
+      It's optimized for gestures by disabling global zoom.
+     -->
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, minimum-scale=1, viewport-fit=cover"
+    />
+    <!--
+      Preconnect to Treemy services
+    -->
+    <link rel="preconnect" href="https://pds.treemy.online">
+    <link rel="preconnect" href="https://bsky.treemy.online">
+    <!-- let js set by leaving empty -->
+    <title>Treemy</title>
+    <meta name="description" content="Social media as it should be. Connect, share, and watch Shorts on Treemy." />
+
+    <link rel="preload" as="font" type="font/woff2" href="/assets/assets/fonts/inter/InterVariable.woff2" crossorigin>
+
+    <style>
+      /**
+       * Minimum styles required to render splash.
+       *
+       * ALL OTHER STYLES BELONG IN `src/style.css`
+       *
+       * THIS NEEDS TO BE DUPLICATED IN `bskyweb/templates/base.html`
+       */
+      @font-face {
+        font-family: 'InterVariable';
+        src: url(/assets/assets/fonts/inter/InterVariable.woff2) format('woff2');
+        font-weight: 300 1000;
+        font-style: normal;
+        font-display: swap;
+      }
+      @font-face {
+        font-family: 'InterVariableItalic';
+        src: url(/assets/assets/fonts/inter/InterVariable-Italic.woff2) format('woff2');
+        font-weight: 300 1000;
+        font-style: italic;
+        font-display: swap;
+      }
+      html,
+      body {
+        margin: 0px;
+        padding: 0px;
+        font-family: InterVariable, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Liberation Sans', Helvetica, Arial, sans-serif;
+        text-rendering: optimizeLegibility;
+        /* Platform-specific reset */
+        -webkit-overflow-scrolling: touch;
+        -webkit-text-size-adjust: 100%;
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+        -ms-overflow-style: scrollbar;
+        font-synthesis-weight: none;
+      }
+      :root {
+        --text: black;
+        --background: white;
+        --backgroundLight: #ebebeb;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          color-scheme: dark;
+          --text: white;
+          --background: #000000;
+          --backgroundLight: #141414;
+        }
+      }
+      html,
+      body,
+      #root {
+        display: flex;
+        flex: 1 0 auto;
+        min-height: 100%;
+        width: 100%;
+      }
+      html.theme--light,
+      html.theme--light body,
+      html.theme--light #root {
+        background-color: white;
+        --text: black;
+        --background: white;
+        --backgroundLight: #EBEBEB;
+      }
+      html.theme--dark,
+      html.theme--dark body,
+      html.theme--dark #root {
+        color-scheme: dark;
+        background-color: #000000;
+        --text: white;
+        --background: #000000;
+        --backgroundLight: #141414;
+      }
+      html.theme--dim,
+      html.theme--dim body,
+      html.theme--dim #root {
+        color-scheme: dark;
+        background-color: #000000;
+        --text: white;
+        --background: #000000;
+        --backgroundLight: #141414;
+      }
+      #splash {
+        display: flex;
+        position: fixed;
+        top: 0;
+        bottom: 0;
+        left: 0;
+        right: 0;
+        align-items: center;
+        justify-content: center;
+      }
+      #splash svg {
+        position: relative;
+        top: -50px;
+        width: 100px;
+      }
+      /**
+       * We need these styles to prevent shifting due to scrollbar show/hide on
+       * OSs that have them enabled by default. This also handles cases where the
+       * screen wouldn't otherwise scroll, and therefore hide the scrollbar and
+       * shift the content, by forcing the page to show a scrollbar.
+       */
+      body {
+        width: 100%;
+        overflow-y: scroll;
+      }
+    </style>
+    <script>
+      const theme = localStorage.getItem('ALF_THEME')
+      if (theme) {
+        document.documentElement.classList.add(`theme--${theme}`)
+      }
+    </script>
+  </head>
+
+  <body>
+    <!--
+      A generic no script element with a reload button and a message.
+      Feel free to customize this however you'd like.
+    -->
+    <noscript>
+      <form
+        action=""
+        style="
+          background-color: #fff;
+          position: fixed;
+          top: 0;
+          left: 0;
+          right: 0;
+          bottom: 0;
+          z-index: 9999;
+        "
+      >
+        <div
+          style="
+            font-size: 18px;
+            font-family: Helvetica, sans-serif;
+            line-height: 24px;
+            margin: 10%;
+            width: 80%;
+          "
+        >
+          <h1 lang="en">Treemy</h1>
+          <p lang="en">Your independent social conversation platform on treemy.online. Connect, share, and watch short-form video.</p>
+          <div data-nosnippet>
+            <p lang="en">Enable JavaScript to use Treemy.</p>
+            <p lang="en" style="margin: 20px 0;">
+              <button
+                type="submit"
+                style="
+                  background-color: #000000;
+                  border-radius: 100px;
+                  border: 1px solid #333333;
+                  box-shadow: none;
+                  color: #ffffff;
+                  cursor: pointer;
+                  font-weight: bold;
+                  line-height: 20px;
+                  padding: 6px 16px;
+                "
+              >
+                Reload
+              </button>
+            </p>
+          </div>
+        </div>
+      </form>
+    </noscript>
+
+    <!-- The root element for your Expo app. -->
+    <div id="splash">
+      <!-- Treemy SVG -->
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" fill="none"><path fill="#FFFFFF" fill-rule="evenodd" d="M 123.79 274.66 L 212.70 274.97 Q 301.61 275.27 315.72 277.41 Q 329.83 279.55 340.09 282.67 Q 350.36 285.79 367.03 294.11 Q 383.71 302.42 399.11 313.34 Q 414.50 324.26 556.90 448.74 L 602.76 398.91 Q 648.61 349.07 664.98 334.84 Q 681.34 320.61 696.10 311.45 Q 710.85 302.29 725.60 296.68 Q 740.36 291.07 755.75 288.66 Q 771.14 286.25 828.88 286.61 Q 886.61 286.96 897.23 288.78 L 865.18 311.23 Q 833.12 333.68 814.96 349.36 Q 796.80 365.04 788.46 374.00 Q 780.12 382.97 745.06 431.45 Q 710.00 479.93 683.48 513.15 Q 656.97 546.37 640.29 563.80 Q 623.61 581.22 606.93 596.16 Q 590.26 611.10 565.24 629.06 Q 540.22 647.01 524.19 656.14 Q 508.15 665.28 492.76 672.76 Q 477.36 680.24 453.63 689.46 Q 429.89 698.67 407.44 705.62 Q 384.99 712.57 361.26 718.29 Q 337.53 724.02 312.51 728.60 Q 287.49 733.18 258.63 737.02 Q 229.76 740.85 186.14 744.86 Q 142.53 748.87 139.86 748.05 L 140.55 747.41 Q 141.24 746.76 155.36 739.20 Q 169.47 731.63 209.24 706.74 Q 249.01 681.85 285.57 656.12 Q 322.13 630.39 364.18 596.85 Q 406.22 563.32 427.04 545.38 Q 447.86 527.44 475.94 500.45 L 438.17 489.74 Q 400.39 479.03 377.30 470.14 Q 354.20 461.24 332.39 450.86 Q 310.59 440.47 286.21 425.79 Q 261.84 411.11 239.63 394.20 Q 217.42 377.30 199.86 361.13 Q 182.30 344.97 164.86 325.86 Q 147.42 306.74 123.79 274.66 Z M 663.38 573.90 L 665.15 575.02 Q 666.93 576.14 683.76 589.52 Q 700.59 602.90 730.09 628.92 Q 759.60 654.93 774.54 670.70 Q 789.47 686.47 796.66 695.45 Q 803.84 704.43 810.76 715.34 Q 817.68 726.24 821.18 735.57 L 805.14 735.62 Q 789.11 735.68 771.79 734.41 Q 754.47 733.13 742.92 731.15 Q 731.38 729.17 717.90 725.30 Q 704.43 721.43 691.61 716.36 Q 678.78 711.29 663.38 703.05 Q 647.99 694.81 634.52 686.47 Q 621.05 678.13 582.56 650.29 L 582.33 647.99 L 602.97 630.32 Q 623.61 612.66 642.64 593.76 Q 661.67 574.86 663.38 573.90 Z"/></svg>
+    </div>
+    <div id="root">
+    </div>
+  </body>
+</html>

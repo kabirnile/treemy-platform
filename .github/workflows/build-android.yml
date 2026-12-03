@@ -1,0 +1,140 @@
+name: Build Signed Treemy Android APK & AAB
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'social-app/**'
+      - '.github/workflows/build-android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    env:
+      EXPO_PUBLIC_ENV: production
+      EXPO_PUBLIC_RELEASE_VERSION: 1.0.0
+      EXPO_PUBLIC_BSKY_URL: https://bsky.treemy.online
+      EXPO_PUBLIC_PDS_URL: https://pds.treemy.online
+      EXPO_PUBLIC_VIDEO_URL: https://video.treemy.online
+      EXPO_PUBLIC_APPVIEW_DID: did:web:bsky.treemy.online
+      EXPO_PUBLIC_MODERATION_SERVICE_DID: did:web:ozone.treemy.online
+      NODE_OPTIONS: --max-old-space-size=6144
+    steps:
+      - name: Maximize runner disk space for Android C++/Gradle build
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android/sdk/ndk-bundle || true
+          df -h
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Set up pnpm 12.16.1
+        uses: pnpm/action-setup@v4
+        with:
+          version: '12.16.1'
+          run_install: false
+
+      - name: Get pnpm store path
+        id: pnpm-cache
+        shell: bash
+        working-directory: social-app
+        run: echo "STORE_PATH=$(pnpm store path)" >> $GITHUB_OUTPUT
+
+      - name: Restore pnpm store cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.pnpm-cache.outputs.STORE_PATH }}
+          key: ${{ runner.os }}-pnpm-${{ hashFiles('social-app/pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-
+
+      - name: Install JavaScript dependencies
+        working-directory: social-app
+        run: pnpm install --frozen-lockfile
+
+      - name: Verify icons, locales, and Android TypeScript types
+        working-directory: social-app
+        run: |
+          pnpm icons:generate --check
+          pnpm intl:compile
+          pnpm typecheck:android
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Generate native Android project via Expo Prebuild
+        working-directory: social-app
+        run: npx expo prebuild --platform android --clean --no-install
+
+      - name: Configure release keystore & signing
+        working-directory: social-app
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          KEYSTORE_FILE="$(pwd)/android/app/treemy-release.keystore"
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$KEYSTORE_FILE"
+            STORE_PW="$KEYSTORE_PASS"
+            ALIAS_NAME="${KEY_ALIAS:-treemy}"
+            KEY_PW="${KEY_PASS:-$KEYSTORE_PASS}"
+            echo ">>> Configured production signing keystore from GitHub Secrets."
+          else
+            STORE_PW="treemy-release-pass"
+            ALIAS_NAME="treemy"
+            KEY_PW="treemy-release-pass"
+            keytool -genkeypair -v -storetype PKCS12 \
+              -keystore "$KEYSTORE_FILE" \
+              -alias "$ALIAS_NAME" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$STORE_PW" -keypass "$KEY_PW" \
+              -dname "CN=Treemy, O=Treemy, L=Internet, C=US"
+            echo ">>> Generated ephemeral release keystore (set ANDROID_KEYSTORE_* secrets for Play Store uploads)."
+          fi
+          printf '%s\n' \
+            "TREEMY_UPLOAD_STORE_FILE=treemy-release.keystore" \
+            "TREEMY_UPLOAD_KEY_ALIAS=${ALIAS_NAME}" \
+            "TREEMY_UPLOAD_STORE_PASSWORD=${STORE_PW}" \
+            "TREEMY_UPLOAD_KEY_PASSWORD=${KEY_PW}" \
+            >> android/gradle.properties
+          node -e 'const fs=require("fs");const p="android/app/build.gradle";let g=fs.readFileSync(p,"utf8");if(!g.includes("TREEMY_UPLOAD_STORE_FILE")){g=g.replace(/signingConfigs\s*\{/,"signingConfigs {\n        release {\n            if (project.hasProperty(\"TREEMY_UPLOAD_STORE_FILE\")) {\n                storeFile file(TREEMY_UPLOAD_STORE_FILE)\n                storePassword TREEMY_UPLOAD_STORE_PASSWORD\n                keyAlias TREEMY_UPLOAD_KEY_ALIAS\n                keyPassword TREEMY_UPLOAD_KEY_PASSWORD\n            }\n        }");g=g.replace(/(buildTypes\s*\{[\s\S]*?release\s*\{[\s\S]*?)signingConfig signingConfigs\.debug/,"$1signingConfig signingConfigs.release");fs.writeFileSync(p,g,"utf8");}'
+
+      - name: Compile signed Release APK and Play Store AAB
+        working-directory: social-app/android
+        run: |
+          chmod +x ./gradlew
+          ./gradlew assembleRelease bundleRelease --no-daemon --max-workers=2
+
+      - name: Stage APK and AAB artifacts
+        run: |
+          mkdir -p release-artifacts
+          cp social-app/android/app/build/outputs/apk/release/*.apk release-artifacts/treemy-release.apk
+          cp social-app/android/app/build/outputs/bundle/release/*.aab release-artifacts/treemy-release.aab
+          ls -lh release-artifacts/
+
+      - name: Upload Treemy Android APK & AAB artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: treemy-android-release
+          path: |
+            release-artifacts/treemy-release.apk
+            release-artifacts/treemy-release.aab
+          retention-days: 30

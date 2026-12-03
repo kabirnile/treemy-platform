@@ -1,0 +1,6 @@
+# Treemy robots policy
+User-Agent: *
+Disallow: /intent/compose
+Allow: /
+
+Sitemap: https://treemy.online/sitemap/users.xml.gz

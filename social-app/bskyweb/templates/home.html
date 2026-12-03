@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+
+{% block head_title %}Treemy{% endblock %}
+
+{% block html_head_extra -%}
+  <meta property="og:title" content="Treemy" />
+  <meta property="og:type" content="website" />
+  <meta name="twitter:title" content="Treemy" />
+
+  <meta name="description" content="Social media as it should be. Connect, share, and watch Shorts on Treemy." />
+  <meta property="og:description" content="Social media as it should be. Connect, share, and watch Shorts on Treemy." />
+  <meta name="twitter:description" content="Social media as it should be. Connect, share, and watch Shorts on Treemy." />
+
+  <meta property="og:url" content="https://treemy.online" />
+  <meta name="twitter:url" content="https://treemy.online" />
+  <link rel="canonical" href="https://treemy.online" />
+
+  <meta property="og:image" content="https://treemy.online/static/social-card-default-gradient.png" />
+  <meta property="twitter:image" content="https://treemy.online/static/social-card-default-gradient.png"  />
+
+  <meta name="twitter:card" content="summary_large_image" />
+{%- endblock %}
+
+{% block noscript_extra %}
+<h1 lang="en">Treemy</h1>
+<p lang="en">Social media as it should be. Connect, share, and watch Shorts on Treemy.</p>
+{% endblock %}

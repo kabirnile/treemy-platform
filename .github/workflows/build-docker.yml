@@ -1,0 +1,65 @@
+name: Build and Publish Treemy Web Docker Image
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'social-app/**'
+      - '.github/workflows/build-docker.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: kabirnile/treemy-social-app
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract metadata and tags
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=sha,prefix=sha-
+
+      - name: Build and push Treemy social-app image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./social-app
+          file: ./social-app/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            EXPO_PUBLIC_ENV=production
+            EXPO_PUBLIC_RELEASE_VERSION=1.0.0
+            EXPO_PUBLIC_BUNDLE_IDENTIFIER=${{ github.sha }}
+            EXPO_PUBLIC_BSKY_URL=https://bsky.treemy.online
+            EXPO_PUBLIC_PDS_URL=https://pds.treemy.online
+            EXPO_PUBLIC_VIDEO_URL=https://video.treemy.online
+            EXPO_PUBLIC_APPVIEW_DID=did:web:bsky.treemy.online
+            EXPO_PUBLIC_MODERATION_SERVICE_DID=did:web:ozone.treemy.online
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

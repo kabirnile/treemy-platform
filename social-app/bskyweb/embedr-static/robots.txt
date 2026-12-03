@@ -1,0 +1,3 @@
+# Treemy embeds robots policy
+User-Agent: *
+Allow: /

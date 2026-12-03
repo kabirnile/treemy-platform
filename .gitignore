@@ -1,0 +1,38 @@
+# Dependencies & package caches
+node_modules/
+.pnpm-store/
+.cache/
+
+# Environment secrets & local deploy state
+.env
+*.env.local
+secrets/
+certs/
+
+# Keystores & signing secrets
+*.keystore
+*.jks
+*.p8
+*.p12
+*.mobileprovision
+google-services.json
+GoogleService-Info.plist
+
+# Native & Expo build outputs
+social-app/.expo/
+social-app/dist/
+social-app/web-build/
+social-app/android/
+social-app/ios/
+social-app/bskyweb/static/_expo/
+social-app/bskyweb/static/assets/
+release-artifacts/
+
+# Go binaries
+social-app/bskyweb/bskyweb
+*.exe
+
+# Logs & OS artifacts
+*.log
+.DS_Store
+Thumbs.db

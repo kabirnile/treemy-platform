@@ -1,0 +1,11 @@
+node_modules
+.git
+.expo
+dist
+web-build
+android
+ios
+bskyweb/static/_expo
+bskyweb/static/assets
+bskyweb/bskyweb
+*.log

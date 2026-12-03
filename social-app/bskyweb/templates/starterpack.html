@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+
+{% block html_head_extra -%}
+  {%- if requestURI %}
+  <meta property="og:url" content="{{ requestURI }}">
+  {% endif -%}
+  {%- if imgThumbUrl %}
+  <meta property="og:image" content="{{ imgThumbUrl }}">
+  <meta property="twitter:image" content="{{ imgThumbUrl }}">
+  {%- else -%}
+  <meta property="og:image" content="https://treemy.online/static/social-card-default-gradient.png" />
+  <meta property="twitter:image" content="https://treemy.online/static/social-card-default-gradient.png"  />
+  {% endif -%}
+  <meta name="twitter:card" content="summary_large_image" />
+  {%- if title %}
+  <meta property="og:title" content="{{ title }}" />
+  <meta name="twitter:title" content="{{ title }}" />
+  {%- else -%}
+  <meta property="og:title" content="Treemy" />
+  <meta name="twitter:title" content="Treemy" />
+  {% endif -%}
+  <meta name="description" content="Join the conversation on Treemy" />
+  <meta name="og:description" content="Join the conversation on Treemy" />
+  <meta name="twitter:description" content="Join the conversation on Treemy" />
+  {%- if starterPackURI %}
+  <meta name="at:canonical" content="{{ starterPackURI }}" />
+  {% endif -%}
+{%- endblock %}

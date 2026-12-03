@@ -1,0 +1,329 @@
+import {useRef, useState} from 'react'
+import {Keyboard, type TextInput, View} from 'react-native'
+import {Trans, useLingui} from '@lingui/react/macro'
+
+import {DEFAULT_SERVICE, HITSLOP_10} from '#/lib/constants'
+import {useRequestNotificationsPermission} from '#/lib/notifications/notifications'
+import {cleanError, isNetworkError} from '#/lib/strings/errors'
+import {createFullHandle} from '#/lib/strings/handles'
+import {logger} from '#/logger'
+import {useSetHasCheckedForStarterPack} from '#/state/preferences/used-starter-packs'
+import {useSessionApi} from '#/state/session'
+import {useLoggedOutViewControls} from '#/state/shell/logged-out'
+import {atoms as a, native, useBreakpoints, useTheme} from '#/alf'
+import * as Admonition from '#/components/Admonition'
+import {Button, ButtonIcon, ButtonText} from '#/components/Button'
+import {PasswordField} from '#/components/forms/PasswordField'
+import * as TextField from '#/components/forms/TextField'
+import {At_Stroke2_Corner0_Rounded as AtIcon} from '#/components/icons/At'
+import {createStaticClick, InlineLinkText} from '#/components/Link'
+import {Loader} from '#/components/Loader'
+import {Text} from '#/components/Typography'
+import {IS_IOS, IS_NATIVE} from '#/env'
+import {type com} from '#/lexicons'
+import {FormContainer} from './FormContainer'
+
+type ServiceDescription = com.atproto.server.describeServer.$OutputBody
+
+export const LoginForm = ({
+  error,
+  serviceDescription,
+  initialHandle,
+  setError,
+  onPressRetryConnect,
+  onPressBack,
+  onPressForgotPassword,
+  onAttemptSuccess,
+  onAttemptFailed,
+  onPressCreateAccount,
+}: {
+  error: string
+  serviceUrl: string
+  serviceDescription: ServiceDescription | undefined
+  initialHandle: string
+  setError: (v: string) => void
+  setServiceUrl: (v: string) => void
+  onPressRetryConnect: () => void
+  onPressBack: () => void
+  onPressForgotPassword: () => void
+  onAttemptSuccess: () => void
+  onAttemptFailed: () => void
+  onPressCreateAccount: () => void
+}) => {
+  const t = useTheme()
+  const [isProcessing, setIsProcessing] = useState(false)
+  const [errorField, setErrorField] = useState<
+    'none' | 'identifier' | 'password'
+  >('none')
+  const [identifier, setIdentifier] = useState(initialHandle || '')
+  const [password, setPassword] = useState('')
+  const identifierRef = useRef<React.ComponentRef<typeof TextInput>>(null)
+  const passwordRef = useRef<React.ComponentRef<typeof TextInput>>(null)
+  const hasFocusedOnce = useRef(false)
+  const {t: l} = useLingui()
+  const {login} = useSessionApi()
+  const requestNotificationsPermission = useRequestNotificationsPermission()
+  const {setShowLoggedOut} = useLoggedOutViewControls()
+  const setHasCheckedForStarterPack = useSetHasCheckedForStarterPack()
+  const {gtMobile} = useBreakpoints()
+
+  /**
+   * Performs the actual login attempt against the locked Treemy PDS.
+   */
+  const attemptLogin = async (service: string, fullIdent: string) => {
+    setIsProcessing(true)
+
+    try {
+      await login(
+        {
+          service,
+          identifier: fullIdent,
+          password,
+        },
+        'LoginForm',
+      )
+      onAttemptSuccess()
+      setShowLoggedOut(false)
+      setHasCheckedForStarterPack(true)
+      void requestNotificationsPermission('Login')
+    } catch (err) {
+      const errMsg = String(err)
+      setIsProcessing(false)
+      onAttemptFailed()
+      if (
+        errMsg.includes('Authentication Required') ||
+        errMsg.includes('Invalid identifier or password')
+      ) {
+        logger.debug('Failed to login due to invalid credentials', {
+          error: errMsg,
+        })
+        setError(l`Incorrect username or password`)
+      } else if (isNetworkError(err)) {
+        logger.warn('Failed to login due to network error', {error: errMsg})
+        setError(
+          l`Unable to contact your service. Please check your Internet connection.`,
+        )
+      } else {
+        logger.warn('Failed to login', {error: errMsg})
+        /* the error object, not its stringification: cleanError only
+         * extracts the clean server message from a live LexError */
+        setError(cleanError(err))
+      }
+    }
+  }
+
+  const onPressNext = async () => {
+    if (isProcessing) return
+    Keyboard.dismiss()
+    setError('')
+    setErrorField('none')
+
+    const normalizedIdentifier = identifier.toLowerCase().trim()
+
+    if (!normalizedIdentifier) {
+      setError(l`Please enter your username`)
+      setErrorField('identifier')
+      return
+    }
+
+    if (!password) {
+      setError(l`Please enter your password`)
+      setErrorField('password')
+      return
+    }
+
+    setIsProcessing(true)
+
+    // try to guess the handle if the user just gave their own username
+    let fullIdent = normalizedIdentifier
+    if (
+      !normalizedIdentifier.includes('@') && // not an email
+      !normalizedIdentifier.includes('.') && // not a domain
+      !normalizedIdentifier.startsWith('did:') && // not a DID
+      serviceDescription &&
+      serviceDescription.availableUserDomains.length > 0
+    ) {
+      let matched = false
+      for (const domain of serviceDescription.availableUserDomains) {
+        if (fullIdent.endsWith(domain)) {
+          matched = true
+        }
+      }
+      if (!matched) {
+        fullIdent = createFullHandle(
+          normalizedIdentifier,
+          serviceDescription.availableUserDomains[0],
+        )
+      }
+    }
+
+    await attemptLogin(DEFAULT_SERVICE, fullIdent)
+  }
+
+  return (
+    <FormContainer testID="loginForm" titleText={<Trans>Sign in</Trans>}>
+      <View>
+        <TextField.LabelText>
+          <Trans>Username or email</Trans>
+        </TextField.LabelText>
+        <TextField.Root isInvalid={errorField === 'identifier'}>
+          <TextField.Icon icon={AtIcon} />
+          <TextField.Input
+            testID="loginUsernameInput"
+            inputRef={identifierRef}
+            label={l`Username or email address`}
+            placeholder={null}
+            autoCapitalize="none"
+            autoFocus={!IS_IOS && !initialHandle}
+            autoCorrect={false}
+            autoComplete="username"
+            returnKeyType="next"
+            textContentType="username"
+            value={identifier}
+            onChangeText={v => {
+              setIdentifier(v)
+              if (errorField) setErrorField('none')
+            }}
+            onSubmitEditing={() => {
+              passwordRef.current?.focus()
+            }}
+            blurOnSubmit={false} // prevents flickering due to onSubmitEditing going to next field
+            editable={!isProcessing}
+            accessibilityHint={l`Enter the username or email address you used when you created your account`}
+          />
+        </TextField.Root>
+      </View>
+
+      <View>
+        <TextField.LabelText>
+          <Trans>Password</Trans>
+        </TextField.LabelText>
+        <PasswordField
+          isInvalid={errorField === 'password'}
+          testID="loginPasswordInput"
+          inputRef={passwordRef}
+          label={l`Password`}
+          placeholder={null}
+          autoFocus={!IS_IOS && !!initialHandle}
+          autoComplete="current-password"
+          returnKeyType="done"
+          enablesReturnKeyAutomatically={true}
+          value={password}
+          onChangeText={v => {
+            setPassword(v)
+            if (errorField) setErrorField('none')
+          }}
+          onSubmitEditing={() => void onPressNext()}
+          blurOnSubmit={false} // HACK: https://github.com/facebook/react-native/issues/21911#issuecomment-558343069 Keyboard blur behavior is now handled in onSubmitEditing
+          editable={!isProcessing}
+          accessibilityHint={l`Enter your password`}
+          onLayout={
+            IS_IOS
+              ? () => {
+                  if (hasFocusedOnce.current) return
+                  hasFocusedOnce.current = true
+                  // kinda dumb, but if we use `autoFocus` to focus an
+                  // input, it happens before the password input gets
+                  // rendered. this breaks the password autofill on iOS (it
+                  // only does the username part). delaying it until both
+                  // inputs are rendered fixes the autofill. when a handle is
+                  // prefilled we focus the password field directly so the
+                  // user can go straight to typing it -sfn
+                  if (initialHandle) {
+                    passwordRef.current?.focus()
+                  } else {
+                    identifierRef.current?.focus()
+                  }
+                }
+              : undefined
+          }
+        />
+
+        <Button
+          label={l`Forgot password?`}
+          accessibilityHint={l`Reset your password by sending a code to your email`}
+          style={[a.mt_md, a.self_start]}
+          hoverStyle={{opacity: 0.5}}
+          hitSlop={HITSLOP_10}
+          onPress={onPressForgotPassword}>
+          <ButtonText style={[t.atoms.text_contrast_medium]}>
+            <Trans>Forgot password?</Trans>
+          </ButtonText>
+        </Button>
+      </View>
+
+      {error ? (
+        <Admonition.Admonition type="error">{error}</Admonition.Admonition>
+      ) : null}
+
+      <View
+        style={[
+          a.pt_md,
+          gtMobile && [a.justify_between, a.flex_row, a.gap_sm],
+        ]}>
+        {gtMobile && (
+          <Button
+            label={l`Back`}
+            color="secondary"
+            size="large"
+            onPress={onPressBack}>
+            <ButtonText>
+              <Trans>Back</Trans>
+            </ButtonText>
+          </Button>
+        )}
+        {!serviceDescription && error ? (
+          <Button
+            testID="loginRetryButton"
+            label={l`Retry`}
+            accessibilityHint={l`Retries signing in`}
+            color="primary_subtle"
+            size="large"
+            onPress={onPressRetryConnect}>
+            <ButtonText>
+              <Trans>Retry</Trans>
+            </ButtonText>
+          </Button>
+        ) : !serviceDescription ? (
+          <Button
+            label={l`Connecting to service…`}
+            size="large"
+            color="secondary"
+            disabled>
+            <ButtonIcon icon={Loader} />
+            <ButtonText>
+              <Trans>Connecting…</Trans>
+            </ButtonText>
+          </Button>
+        ) : (
+          <Button
+            testID="loginNextButton"
+            label={l`Sign in`}
+            accessibilityHint={l`Navigates to the next screen`}
+            color="primary"
+            size="large"
+            onPress={() => void onPressNext()}>
+            <ButtonText>
+              <Trans>Sign in</Trans>
+            </ButtonText>
+            {isProcessing && <ButtonIcon icon={Loader} />}
+          </Button>
+        )}
+      </View>
+
+      {IS_NATIVE && (
+        <Text style={[a.text_md, native([a.text_center, a.mx_auto]), a.mt_sm]}>
+          <Trans>
+            New to Treemy?{' '}
+            <InlineLinkText
+              label={l`Sign up`}
+              style={[a.text_md, native(a.text_center)]}
+              {...createStaticClick(() => onPressCreateAccount())}>
+              Sign up
+            </InlineLinkText>
+          </Trans>
+        </Text>
+      )}
+    </FormContainer>
+  )
+}

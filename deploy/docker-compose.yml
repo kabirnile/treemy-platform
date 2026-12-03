@@ -1,0 +1,1378 @@
+# ==============================================================================
+# TREEMY PLATFORM — SINGLE STANDALONE PRODUCTION DOCKER COMPOSE (treemy.online)
+# ==============================================================================
+# Usage on AWS Ubuntu EC2 (8 GB+ RAM recommended):
+#   1. Point Cloudflare DNS A records (@, www, plc, pds, bsky, api, relay, ozone,
+#      palomar, video, jetstream) to your server public IPv4.
+#   2. Place this docker-compose.yml and your .env file in the same directory
+#      (or run aws-quickstart.sh to generate keys cleanly into .env).
+#   3. Run: docker compose up -d
+# ==============================================================================
+
+name: treemy-platform
+
+networks:
+  treemy_net:
+    driver: bridge
+
+volumes:
+  pg_data:
+  redis_data:
+  opensearch_data:
+  pds_data:
+  relay_data:
+  bsky_cache:
+  bsync_cache:
+  jetstream_data:
+  video_data:
+  caddy_data:
+  caddy_config:
+
+configs:
+  postgres_init_sql:
+    content: |
+      CREATE DATABASE plc;
+      GRANT ALL PRIVILEGES ON DATABASE plc TO pg;
+      CREATE DATABASE relay;
+      GRANT ALL PRIVILEGES ON DATABASE relay TO pg;
+      CREATE DATABASE bsky;
+      GRANT ALL PRIVILEGES ON DATABASE bsky TO pg;
+      CREATE DATABASE bsync;
+      GRANT ALL PRIVILEGES ON DATABASE bsync TO pg;
+      CREATE DATABASE palomar;
+      GRANT ALL PRIVILEGES ON DATABASE palomar TO pg;
+      CREATE DATABASE ozone;
+      GRANT ALL PRIVILEGES ON DATABASE ozone TO pg;
+
+  caddyfile_config:
+    content: |
+      {
+        email ${ACME_EMAIL:-admin@treemy.online}
+        servers {
+          protocols h1
+        }
+      }
+
+      (cors) {
+        @cors_preflight method OPTIONS
+        handle @cors_preflight {
+          header {
+            Access-Control-Allow-Origin "*"
+            Access-Control-Allow-Methods "GET, POST, PUT, PATCH, DELETE, OPTIONS"
+            Access-Control-Allow-Headers "*"
+            Access-Control-Max-Age "86400"
+            defer
+          }
+          respond "" 204
+        }
+        header {
+          Access-Control-Allow-Origin "*"
+          Access-Control-Expose-Headers "*"
+          defer
+        }
+      }
+
+      ${DOMAIN:-treemy.online} {
+        import cors
+        handle /privacy* {
+          rewrite * /privacy.html
+          root * /srv/legal
+          file_server
+        }
+        handle /terms* {
+          rewrite * /terms.html
+          root * /srv/legal
+          file_server
+        }
+        handle /delete-account* {
+          rewrite * /delete-account.html
+          root * /srv/legal
+          file_server
+        }
+        handle /support* {
+          rewrite * /support.html
+          root * /srv/legal
+          file_server
+        }
+        handle /api/shorts-feed* {
+          rewrite * /xrpc/app.bsky.feed.getFeed
+          reverse_proxy https://public.api.bsky.app {
+            header_up Host public.api.bsky.app
+          }
+        }
+        handle {
+          reverse_proxy http://social-app:8100
+        }
+      }
+
+      www.${DOMAIN:-treemy.online} {
+        redir https://${DOMAIN:-treemy.online}{uri} permanent
+      }
+
+      ${PLC_FQDN:-plc.treemy.online} {
+        import cors
+        reverse_proxy http://plc:2582
+      }
+
+      ${PDS_FQDN:-pds.treemy.online} {
+        import cors
+        @ws {
+          header Connection *Upgrade*
+          header Upgrade websocket
+        }
+        reverse_proxy @ws http://pds:2583
+        reverse_proxy http://pds:2583
+      }
+
+      ${BSKY_FQDN:-bsky.treemy.online}, api.${DOMAIN:-treemy.online} {
+        import cors
+        reverse_proxy http://bsky:2584 {
+          header_up x-bsky-search-v2-override ${BSKY_SEARCH_V2_OVERRIDE_HEADER:?Set BSKY_SEARCH_V2_OVERRIDE_HEADER in .env}
+        }
+      }
+
+      ${RELAY_FQDN:-relay.treemy.online} {
+        import cors
+        reverse_proxy http://relay:2472
+      }
+
+      ${OZONE_FQDN:-ozone.treemy.online} {
+        import cors
+        reverse_proxy http://ozone:3000
+      }
+
+      ${PALOMAR_FQDN:-palomar.treemy.online} {
+        import cors
+        reverse_proxy http://palomar:3999
+      }
+
+      ${VIDEO_FQDN:-video.treemy.online} {
+        import cors
+        reverse_proxy http://video:3000
+      }
+
+      ${JETSTREAM_FQDN:-jetstream.treemy.online} {
+        import cors
+        reverse_proxy http://jetstream:6008
+      }
+
+  legal_privacy_html:
+    content: |
+      <!DOCTYPE html>
+      <html lang="en">
+      <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>Privacy Policy — Treemy</title>
+        <meta name="description" content="Treemy Privacy Policy explaining how we collect, use, store, and protect your account and content data on treemy.online." />
+        <style>
+          :root {
+            --bg: #000000;
+            --surface: #0a0a0a;
+            --border: #262626;
+            --text: #ffffff;
+            --muted: #a3a3a3;
+            --accent: #ffffff;
+          }
+          * { box-sizing: border-box; }
+          body {
+            margin: 0;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.65;
+            -webkit-font-smoothing: antialiased;
+          }
+          header {
+            border-bottom: 1px solid var(--border);
+            padding: 20px 24px;
+            position: sticky;
+            top: 0;
+            background: rgba(0, 0, 0, 0.92);
+            backdrop-filter: blur(10px);
+          }
+          .nav-inner {
+            max-width: 820px;
+            margin: 0 auto;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+          }
+          .brand {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            color: var(--text);
+            text-decoration: none;
+            font-weight: 700;
+            font-size: 18px;
+            letter-spacing: -0.02em;
+          }
+          nav {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 18px;
+            font-size: 14px;
+          }
+          nav a {
+            color: var(--muted);
+            text-decoration: none;
+          }
+          nav a:hover, nav a.active {
+            color: var(--text);
+            text-decoration: underline;
+          }
+          main {
+            max-width: 820px;
+            margin: 0 auto;
+            padding: 40px 24px 72px;
+          }
+          h1 {
+            font-size: 32px;
+            margin: 0 0 8px;
+            letter-spacing: -0.02em;
+          }
+          .meta {
+            color: var(--muted);
+            font-size: 14px;
+            margin-bottom: 32px;
+          }
+          section {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 14px;
+            padding: 24px;
+            margin-bottom: 20px;
+          }
+          h2 {
+            font-size: 19px;
+            margin: 0 0 12px;
+          }
+          p, li {
+            color: #e5e5e5;
+            font-size: 15px;
+          }
+          ul {
+            margin: 8px 0 0;
+            padding-left: 20px;
+          }
+          a {
+            color: var(--accent);
+          }
+          footer {
+            max-width: 820px;
+            margin: 0 auto;
+            padding: 24px;
+            border-top: 1px solid var(--border);
+            color: var(--muted);
+            font-size: 13px;
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            gap: 12px;
+          }
+        </style>
+      </head>
+      <body>
+        <header>
+          <div class="nav-inner">
+            <a class="brand" href="https://treemy.online">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 40" width="28" height="18" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" clip-rule="evenodd" d="M 2.560 1.950 L 9.328 1.973 Q 16.097 1.996 17.171 2.159 Q 18.245 2.322 19.026 2.560 Q 19.808 2.797 21.077 3.430 Q 22.347 4.063 23.519 4.894 Q 24.691 5.726 35.532 15.202 L 39.023 11.409 Q 42.513 7.614 43.759 6.531 Q 45.005 5.448 46.128 4.751 Q 47.251 4.053 48.374 3.626 Q 49.498 3.199 50.669 3.016 Q 51.841 2.832 56.237 2.860 Q 60.632 2.886 61.440 3.025 L 59.000 4.734 Q 56.559 6.443 55.177 7.637 Q 53.795 8.830 53.160 9.512 Q 52.525 10.195 49.856 13.886 Q 47.187 17.576 45.168 20.105 Q 43.150 22.634 41.880 23.961 Q 40.610 25.287 39.340 26.425 Q 38.071 27.562 36.166 28.929 Q 34.262 30.296 33.041 30.991 Q 31.820 31.687 30.649 32.256 Q 29.476 32.826 27.670 33.527 Q 25.863 34.229 24.154 34.758 Q 22.444 35.287 20.638 35.722 Q 18.831 36.158 16.927 36.507 Q 15.022 36.856 12.825 37.148 Q 10.627 37.440 7.307 37.745 Q 3.987 38.050 3.783 37.988 L 3.836 37.939 Q 3.888 37.890 4.963 37.314 Q 6.038 36.738 9.065 34.843 Q 12.093 32.948 14.876 30.989 Q 17.659 29.031 20.860 26.477 Q 24.061 23.925 25.646 22.559 Q 27.231 21.193 29.368 19.139 L 26.493 18.323 Q 23.617 17.508 21.859 16.831 Q 20.101 16.154 18.440 15.363 Q 16.781 14.572 14.925 13.455 Q 13.069 12.337 11.379 11.050 Q 9.688 9.764 8.351 8.533 Q 7.014 7.302 5.687 5.848 Q 4.359 4.392 2.560 1.950 Z M 43.638 24.730 L 43.772 24.815 Q 43.908 24.901 45.189 25.919 Q 46.470 26.938 48.716 28.919 Q 50.963 30.899 52.100 32.099 Q 53.237 33.300 53.784 33.983 Q 54.330 34.667 54.857 35.498 Q 55.384 36.327 55.651 37.038 L 54.429 37.042 Q 53.209 37.046 51.891 36.949 Q 50.572 36.852 49.693 36.701 Q 48.814 36.550 47.788 36.256 Q 46.763 35.961 45.787 35.575 Q 44.810 35.189 43.638 34.562 Q 42.466 33.935 41.441 33.300 Q 40.415 32.665 37.485 30.546 L 37.467 30.370 L 39.039 29.025 Q 40.610 27.681 42.059 26.242 Q 43.507 24.803 43.638 24.730 Z"/></svg>
+              <span>Treemy</span>
+            </a>
+            <nav>
+              <a href="https://treemy.online">Home</a>
+              <a class="active" href="https://treemy.online/privacy">Privacy</a>
+              <a href="https://treemy.online/terms">Terms</a>
+              <a href="https://treemy.online/delete-account">Delete Account</a>
+              <a href="https://treemy.online/support">Support</a>
+            </nav>
+          </div>
+        </header>
+
+        <main>
+          <h1>Privacy Policy</h1>
+          <p class="meta">Effective Date: December 1, 2026 &middot; Domain: <strong>treemy.online</strong> &middot; App ID: <strong>online.treemy.app</strong></p>
+
+          <section>
+            <h2>1. Overview</h2>
+            <p>Treemy (“Treemy”, “we”, “our”, or “us”) operates the Treemy web platform at <a href="https://treemy.online">treemy.online</a> and mobile applications under <code>online.treemy.app</code>. We are committed to strict data minimization: Treemy operates as a standalone, self-hosted social network with no third-party advertising trackers or behavioral telemetry SDKs.</p>
+          </section>
+
+          <section>
+            <h2>2. Information We Collect</h2>
+            <ul>
+              <li><strong>Account Information:</strong> Your chosen handle (e.g., <code>@name.treemy.online</code>), decentralized identifier (DID), email address, password hash, and optional profile metadata (display name, bio, avatar, banner).</li>
+              <li><strong>Content &amp; Social Interactions:</strong> Posts, replies, media uploads, reposts, likes, bookmarks, blocks, mutes, lists, and follows you create on Treemy.</li>
+              <li><strong>Device &amp; Technical Storage:</strong> Local preferences (such as dark/light theme selection, muted/bookmarked states, and Shorts likes/saves stored locally on your device) and standard HTTP server logs required to deliver content and prevent abuse.</li>
+              <li><strong>Media &amp; Shorts Playback:</strong> When watching vertical video content in the Shorts tab, read-only public video streams are requested for playback without transmitting your Treemy credentials or private user data.</li>
+            </ul>
+          </section>
+
+          <section>
+            <h2>3. How We Use Information</h2>
+            <ul>
+              <li>Authenticate and maintain your Treemy session securely on <code>pds.treemy.online</code>.</li>
+              <li>Publish, distribute, and display your posts and social interactions within the Treemy network.</li>
+              <li>Provide search, feed generation, link previews, and safety moderation via self-hosted Treemy services.</li>
+              <li>Respond to user support, legal requests, and safety reports sent to <a href="mailto:support@treemy.online">support@treemy.online</a>.</li>
+            </ul>
+          </section>
+
+          <section>
+            <h2>4. Data Sharing &amp; Third Parties</h2>
+            <p>We do not sell personal data and we do not integrate advertising SDKs or third-party analytics trackers. Public posts, profiles, and handles are visible to other visitors and users of Treemy as part of operating a public social network. Infrastructure is self-hosted on servers controlled by Treemy.</p>
+          </section>
+
+          <section>
+            <h2>5. Data Retention &amp; Deletion</h2>
+            <p>You can permanently delete individual posts or delete your entire account at any time inside the Treemy app via <strong>Settings &rarr; Account &rarr; Delete account</strong>. You may also request full data export or account deletion online at <a href="https://treemy.online/delete-account">treemy.online/delete-account</a>.</p>
+          </section>
+
+          <section>
+            <h2>6. Children’s Privacy</h2>
+            <p>Treemy is not intended for children under 13 years of age (or the applicable age of digital consent in your jurisdiction). We do not knowingly collect personal information from children under 13.</p>
+          </section>
+
+          <section>
+            <h2>7. Contact</h2>
+            <p>For privacy inquiries, GDPR/CCPA requests, or abuse notices, email <a href="mailto:support@treemy.online">support@treemy.online</a>.</p>
+          </section>
+        </main>
+
+        <footer>
+          <span>&copy; 2026 Treemy (treemy.online)</span>
+          <span>Contact: <a href="mailto:support@treemy.online">support@treemy.online</a></span>
+        </footer>
+      </body>
+      </html>
+
+  legal_terms_html:
+    content: |
+      <!DOCTYPE html>
+      <html lang="en">
+      <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>Terms of Service — Treemy</title>
+        <meta name="description" content="Treemy Terms of Service governing use of treemy.online and the Treemy mobile application." />
+        <style>
+          :root {
+            --bg: #000000;
+            --surface: #0a0a0a;
+            --border: #262626;
+            --text: #ffffff;
+            --muted: #a3a3a3;
+            --accent: #ffffff;
+          }
+          * { box-sizing: border-box; }
+          body {
+            margin: 0;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.65;
+            -webkit-font-smoothing: antialiased;
+          }
+          header {
+            border-bottom: 1px solid var(--border);
+            padding: 20px 24px;
+            position: sticky;
+            top: 0;
+            background: rgba(0, 0, 0, 0.92);
+            backdrop-filter: blur(10px);
+          }
+          .nav-inner {
+            max-width: 820px;
+            margin: 0 auto;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+          }
+          .brand {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            color: var(--text);
+            text-decoration: none;
+            font-weight: 700;
+            font-size: 18px;
+            letter-spacing: -0.02em;
+          }
+          nav {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 18px;
+            font-size: 14px;
+          }
+          nav a {
+            color: var(--muted);
+            text-decoration: none;
+          }
+          nav a:hover, nav a.active {
+            color: var(--text);
+            text-decoration: underline;
+          }
+          main {
+            max-width: 820px;
+            margin: 0 auto;
+            padding: 40px 24px 72px;
+          }
+          h1 {
+            font-size: 32px;
+            margin: 0 0 8px;
+            letter-spacing: -0.02em;
+          }
+          .meta {
+            color: var(--muted);
+            font-size: 14px;
+            margin-bottom: 32px;
+          }
+          section {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 14px;
+            padding: 24px;
+            margin-bottom: 20px;
+          }
+          h2 {
+            font-size: 19px;
+            margin: 0 0 12px;
+          }
+          p, li {
+            color: #e5e5e5;
+            font-size: 15px;
+          }
+          ul {
+            margin: 8px 0 0;
+            padding-left: 20px;
+          }
+          a {
+            color: var(--accent);
+          }
+          footer {
+            max-width: 820px;
+            margin: 0 auto;
+            padding: 24px;
+            border-top: 1px solid var(--border);
+            color: var(--muted);
+            font-size: 13px;
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            gap: 12px;
+          }
+        </style>
+      </head>
+      <body>
+        <header>
+          <div class="nav-inner">
+            <a class="brand" href="https://treemy.online">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 40" width="28" height="18" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" clip-rule="evenodd" d="M 2.560 1.950 L 9.328 1.973 Q 16.097 1.996 17.171 2.159 Q 18.245 2.322 19.026 2.560 Q 19.808 2.797 21.077 3.430 Q 22.347 4.063 23.519 4.894 Q 24.691 5.726 35.532 15.202 L 39.023 11.409 Q 42.513 7.614 43.759 6.531 Q 45.005 5.448 46.128 4.751 Q 47.251 4.053 48.374 3.626 Q 49.498 3.199 50.669 3.016 Q 51.841 2.832 56.237 2.860 Q 60.632 2.886 61.440 3.025 L 59.000 4.734 Q 56.559 6.443 55.177 7.637 Q 53.795 8.830 53.160 9.512 Q 52.525 10.195 49.856 13.886 Q 47.187 17.576 45.168 20.105 Q 43.150 22.634 41.880 23.961 Q 40.610 25.287 39.340 26.425 Q 38.071 27.562 36.166 28.929 Q 34.262 30.296 33.041 30.991 Q 31.820 31.687 30.649 32.256 Q 29.476 32.826 27.670 33.527 Q 25.863 34.229 24.154 34.758 Q 22.444 35.287 20.638 35.722 Q 18.831 36.158 16.927 36.507 Q 15.022 36.856 12.825 37.148 Q 10.627 37.440 7.307 37.745 Q 3.987 38.050 3.783 37.988 L 3.836 37.939 Q 3.888 37.890 4.963 37.314 Q 6.038 36.738 9.065 34.843 Q 12.093 32.948 14.876 30.989 Q 17.659 29.031 20.860 26.477 Q 24.061 23.925 25.646 22.559 Q 27.231 21.193 29.368 19.139 L 26.493 18.323 Q 23.617 17.508 21.859 16.831 Q 20.101 16.154 18.440 15.363 Q 16.781 14.572 14.925 13.455 Q 13.069 12.337 11.379 11.050 Q 9.688 9.764 8.351 8.533 Q 7.014 7.302 5.687 5.848 Q 4.359 4.392 2.560 1.950 Z M 43.638 24.730 L 43.772 24.815 Q 43.908 24.901 45.189 25.919 Q 46.470 26.938 48.716 28.919 Q 50.963 30.899 52.100 32.099 Q 53.237 33.300 53.784 33.983 Q 54.330 34.667 54.857 35.498 Q 55.384 36.327 55.651 37.038 L 54.429 37.042 Q 53.209 37.046 51.891 36.949 Q 50.572 36.852 49.693 36.701 Q 48.814 36.550 47.788 36.256 Q 46.763 35.961 45.787 35.575 Q 44.810 35.189 43.638 34.562 Q 42.466 33.935 41.441 33.300 Q 40.415 32.665 37.485 30.546 L 37.467 30.370 L 39.039 29.025 Q 40.610 27.681 42.059 26.242 Q 43.507 24.803 43.638 24.730 Z"/></svg>
+              <span>Treemy</span>
+            </a>
+            <nav>
+              <a href="https://treemy.online">Home</a>
+              <a href="https://treemy.online/privacy">Privacy</a>
+              <a class="active" href="https://treemy.online/terms">Terms</a>
+              <a href="https://treemy.online/delete-account">Delete Account</a>
+              <a href="https://treemy.online/support">Support</a>
+            </nav>
+          </div>
+        </header>
+
+        <main>
+          <h1>Terms of Service</h1>
+          <p class="meta">Effective Date: December 1, 2026 &middot; Domain: <strong>treemy.online</strong></p>
+
+          <section>
+            <h2>1. Acceptance of Terms</h2>
+            <p>By accessing or using Treemy via <a href="https://treemy.online">treemy.online</a> or the Treemy mobile application (<code>online.treemy.app</code>), you agree to be bound by these Terms of Service and our <a href="https://treemy.online/privacy">Privacy Policy</a>.</p>
+          </section>
+
+          <section>
+            <h2>2. Eligibility &amp; Accounts</h2>
+            <ul>
+              <li>You must be at least 13 years old (or the minimum legal age in your country) to create or use a Treemy account.</li>
+              <li>You are responsible for safeguarding your account password and app passwords.</li>
+              <li>You agree to provide accurate account registration information and not impersonate others in a misleading manner.</li>
+            </ul>
+          </section>
+
+          <section>
+            <h2>3. User Content &amp; Acceptable Use</h2>
+            <p>You retain ownership of content you publish on Treemy, while granting Treemy a non-exclusive license to host, format, display, and distribute your public posts within the service. You must NOT publish or distribute:</p>
+            <ul>
+              <li>Illegal content, child sexual abuse material, non-consensual intimate imagery, or credible threats of violence.</li>
+              <li>Harassment, hate speech promoting harm, spam, malware, or automated scraping that degrades platform stability.</li>
+              <li>Material that infringes copyrights, trademarks, or privacy rights of others.</li>
+            </ul>
+          </section>
+
+          <section>
+            <h2>4. Moderation &amp; Termination</h2>
+            <p>Treemy reserves the right to remove violating content, label sensitive media, suspend, or terminate accounts that breach these Terms or applicable law. Copyright notices, takedown appeals, and safety reports may be submitted through in-app reporting or <a href="mailto:support@treemy.online">support@treemy.online</a>.</p>
+          </section>
+
+          <section>
+            <h2>5. Disclaimers &amp; Liability</h2>
+            <p>Treemy is provided on an “AS IS” and “AS AVAILABLE” basis without warranties of any kind. To the fullest extent permitted by law, Treemy is not liable for indirect, incidental, or consequential damages arising from your use of the service.</p>
+          </section>
+
+          <section>
+            <h2>6. Contact</h2>
+            <p>Questions about these Terms? Contact <a href="mailto:support@treemy.online">support@treemy.online</a>.</p>
+          </section>
+        </main>
+
+        <footer>
+          <span>&copy; 2026 Treemy (treemy.online)</span>
+          <span>Contact: <a href="mailto:support@treemy.online">support@treemy.online</a></span>
+        </footer>
+      </body>
+      </html>
+
+  legal_delete_html:
+    content: |
+      <!DOCTYPE html>
+      <html lang="en">
+      <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>Delete Your Account — Treemy</title>
+        <meta name="description" content="Instructions for permanently deleting your Treemy account and associated personal data on treemy.online." />
+        <style>
+          :root {
+            --bg: #000000;
+            --surface: #0a0a0a;
+            --border: #262626;
+            --text: #ffffff;
+            --muted: #a3a3a3;
+            --accent: #ffffff;
+          }
+          * { box-sizing: border-box; }
+          body {
+            margin: 0;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.65;
+            -webkit-font-smoothing: antialiased;
+          }
+          header {
+            border-bottom: 1px solid var(--border);
+            padding: 20px 24px;
+            position: sticky;
+            top: 0;
+            background: rgba(0, 0, 0, 0.92);
+            backdrop-filter: blur(10px);
+          }
+          .nav-inner {
+            max-width: 820px;
+            margin: 0 auto;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+          }
+          .brand {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            color: var(--text);
+            text-decoration: none;
+            font-weight: 700;
+            font-size: 18px;
+            letter-spacing: -0.02em;
+          }
+          nav {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 18px;
+            font-size: 14px;
+          }
+          nav a {
+            color: var(--muted);
+            text-decoration: none;
+          }
+          nav a:hover, nav a.active {
+            color: var(--text);
+            text-decoration: underline;
+          }
+          main {
+            max-width: 820px;
+            margin: 0 auto;
+            padding: 40px 24px 72px;
+          }
+          h1 {
+            font-size: 32px;
+            margin: 0 0 8px;
+            letter-spacing: -0.02em;
+          }
+          .meta {
+            color: var(--muted);
+            font-size: 14px;
+            margin-bottom: 32px;
+          }
+          section {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 14px;
+            padding: 24px;
+            margin-bottom: 20px;
+          }
+          h2 {
+            font-size: 19px;
+            margin: 0 0 12px;
+          }
+          p, li {
+            color: #e5e5e5;
+            font-size: 15px;
+          }
+          ol, ul {
+            margin: 8px 0 0;
+            padding-left: 20px;
+          }
+          a {
+            color: var(--accent);
+          }
+          .cta-btn {
+            display: inline-block;
+            margin-top: 12px;
+            padding: 10px 18px;
+            background: #ffffff;
+            color: #000000;
+            border-radius: 999px;
+            font-weight: 600;
+            font-size: 14px;
+            text-decoration: none;
+          }
+          footer {
+            max-width: 820px;
+            margin: 0 auto;
+            padding: 24px;
+            border-top: 1px solid var(--border);
+            color: var(--muted);
+            font-size: 13px;
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            gap: 12px;
+          }
+        </style>
+      </head>
+      <body>
+        <header>
+          <div class="nav-inner">
+            <a class="brand" href="https://treemy.online">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 40" width="28" height="18" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" clip-rule="evenodd" d="M 2.560 1.950 L 9.328 1.973 Q 16.097 1.996 17.171 2.159 Q 18.245 2.322 19.026 2.560 Q 19.808 2.797 21.077 3.430 Q 22.347 4.063 23.519 4.894 Q 24.691 5.726 35.532 15.202 L 39.023 11.409 Q 42.513 7.614 43.759 6.531 Q 45.005 5.448 46.128 4.751 Q 47.251 4.053 48.374 3.626 Q 49.498 3.199 50.669 3.016 Q 51.841 2.832 56.237 2.860 Q 60.632 2.886 61.440 3.025 L 59.000 4.734 Q 56.559 6.443 55.177 7.637 Q 53.795 8.830 53.160 9.512 Q 52.525 10.195 49.856 13.886 Q 47.187 17.576 45.168 20.105 Q 43.150 22.634 41.880 23.961 Q 40.610 25.287 39.340 26.425 Q 38.071 27.562 36.166 28.929 Q 34.262 30.296 33.041 30.991 Q 31.820 31.687 30.649 32.256 Q 29.476 32.826 27.670 33.527 Q 25.863 34.229 24.154 34.758 Q 22.444 35.287 20.638 35.722 Q 18.831 36.158 16.927 36.507 Q 15.022 36.856 12.825 37.148 Q 10.627 37.440 7.307 37.745 Q 3.987 38.050 3.783 37.988 L 3.836 37.939 Q 3.888 37.890 4.963 37.314 Q 6.038 36.738 9.065 34.843 Q 12.093 32.948 14.876 30.989 Q 17.659 29.031 20.860 26.477 Q 24.061 23.925 25.646 22.559 Q 27.231 21.193 29.368 19.139 L 26.493 18.323 Q 23.617 17.508 21.859 16.831 Q 20.101 16.154 18.440 15.363 Q 16.781 14.572 14.925 13.455 Q 13.069 12.337 11.379 11.050 Q 9.688 9.764 8.351 8.533 Q 7.014 7.302 5.687 5.848 Q 4.359 4.392 2.560 1.950 Z M 43.638 24.730 L 43.772 24.815 Q 43.908 24.901 45.189 25.919 Q 46.470 26.938 48.716 28.919 Q 50.963 30.899 52.100 32.099 Q 53.237 33.300 53.784 33.983 Q 54.330 34.667 54.857 35.498 Q 55.384 36.327 55.651 37.038 L 54.429 37.042 Q 53.209 37.046 51.891 36.949 Q 50.572 36.852 49.693 36.701 Q 48.814 36.550 47.788 36.256 Q 46.763 35.961 45.787 35.575 Q 44.810 35.189 43.638 34.562 Q 42.466 33.935 41.441 33.300 Q 40.415 32.665 37.485 30.546 L 37.467 30.370 L 39.039 29.025 Q 40.610 27.681 42.059 26.242 Q 43.507 24.803 43.638 24.730 Z"/></svg>
+              <span>Treemy</span>
+            </a>
+            <nav>
+              <a href="https://treemy.online">Home</a>
+              <a href="https://treemy.online/privacy">Privacy</a>
+              <a href="https://treemy.online/terms">Terms</a>
+              <a class="active" href="https://treemy.online/delete-account">Delete Account</a>
+              <a href="https://treemy.online/support">Support</a>
+            </nav>
+          </div>
+        </header>
+
+        <main>
+          <h1>Account &amp; Data Deletion</h1>
+          <p class="meta">Google Play Data Safety &amp; GDPR / CCPA Deletion Portal &middot; App ID: <strong>online.treemy.app</strong></p>
+
+          <section>
+            <h2>Option 1: Delete Immediately Inside Treemy (Self-Service)</h2>
+            <p>You can permanently delete your Treemy account at any time from the Treemy mobile app or <a href="https://treemy.online">treemy.online</a>:</p>
+            <ol>
+              <li>Open Treemy and sign in to the account you want to delete.</li>
+              <li>Open the navigation menu and select <strong>Settings</strong>.</li>
+              <li>Tap <strong>Account</strong>.</li>
+              <li>Tap <strong>Delete account</strong> and confirm your request.</li>
+            </ol>
+            <a class="cta-btn" href="https://treemy.online/settings/account">Open Account Settings</a>
+          </section>
+
+          <section>
+            <h2>Option 2: Request Manual Account Deletion by Email</h2>
+            <p>If you cannot sign in or no longer have access to the app, submit a deletion request to our support team from the email address associated with your account:</p>
+            <ul>
+              <li>Email: <a href="mailto:support@treemy.online?subject=Account%20Deletion%20Request">support@treemy.online</a></li>
+              <li>Include your Treemy handle (e.g., <code>@yourname.treemy.online</code>) or DID.</li>
+              <li>Requests are verified and processed within 7 business days.</li>
+            </ul>
+          </section>
+
+          <section>
+            <h2>What Data Is Deleted vs. Retained</h2>
+            <ul>
+              <li><strong>Permanently Deleted:</strong> Profile record, authentication credentials, email address, saved preferences, repository records (posts, reposts, likes, follows, lists, blocks), and hosted media blobs are removed from Treemy’s Personal Data Server and AppView index.</li>
+              <li><strong>Temporary Retention:</strong> Minimal server security and anti-abuse logs may be retained for up to 30 days before automatic rotation and erasure.</li>
+            </ul>
+          </section>
+        </main>
+
+        <footer>
+          <span>&copy; 2026 Treemy (treemy.online)</span>
+          <span>Contact: <a href="mailto:support@treemy.online">support@treemy.online</a></span>
+        </footer>
+      </body>
+      </html>
+
+  legal_support_html:
+    content: |
+      <!DOCTYPE html>
+      <html lang="en">
+      <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>Support — Treemy</title>
+        <meta name="description" content="Treemy Help & Support Center for treemy.online and the Treemy Android application." />
+        <style>
+          :root {
+            --bg: #000000;
+            --surface: #0a0a0a;
+            --border: #262626;
+            --text: #ffffff;
+            --muted: #a3a3a3;
+            --accent: #ffffff;
+          }
+          * { box-sizing: border-box; }
+          body {
+            margin: 0;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.65;
+            -webkit-font-smoothing: antialiased;
+          }
+          header {
+            border-bottom: 1px solid var(--border);
+            padding: 20px 24px;
+            position: sticky;
+            top: 0;
+            background: rgba(0, 0, 0, 0.92);
+            backdrop-filter: blur(10px);
+          }
+          .nav-inner {
+            max-width: 820px;
+            margin: 0 auto;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+          }
+          .brand {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            color: var(--text);
+            text-decoration: none;
+            font-weight: 700;
+            font-size: 18px;
+            letter-spacing: -0.02em;
+          }
+          nav {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 18px;
+            font-size: 14px;
+          }
+          nav a {
+            color: var(--muted);
+            text-decoration: none;
+          }
+          nav a:hover, nav a.active {
+            color: var(--text);
+            text-decoration: underline;
+          }
+          main {
+            max-width: 820px;
+            margin: 0 auto;
+            padding: 40px 24px 72px;
+          }
+          h1 {
+            font-size: 32px;
+            margin: 0 0 8px;
+            letter-spacing: -0.02em;
+          }
+          .meta {
+            color: var(--muted);
+            font-size: 14px;
+            margin-bottom: 32px;
+          }
+          section {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 14px;
+            padding: 24px;
+            margin-bottom: 20px;
+          }
+          h2 {
+            font-size: 19px;
+            margin: 0 0 12px;
+          }
+          p, li {
+            color: #e5e5e5;
+            font-size: 15px;
+          }
+          ul {
+            margin: 8px 0 0;
+            padding-left: 20px;
+          }
+          a {
+            color: var(--accent);
+          }
+          footer {
+            max-width: 820px;
+            margin: 0 auto;
+            padding: 24px;
+            border-top: 1px solid var(--border);
+            color: var(--muted);
+            font-size: 13px;
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            gap: 12px;
+          }
+        </style>
+      </head>
+      <body>
+        <header>
+          <div class="nav-inner">
+            <a class="brand" href="https://treemy.online">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 40" width="28" height="18" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" clip-rule="evenodd" d="M 2.560 1.950 L 9.328 1.973 Q 16.097 1.996 17.171 2.159 Q 18.245 2.322 19.026 2.560 Q 19.808 2.797 21.077 3.430 Q 22.347 4.063 23.519 4.894 Q 24.691 5.726 35.532 15.202 L 39.023 11.409 Q 42.513 7.614 43.759 6.531 Q 45.005 5.448 46.128 4.751 Q 47.251 4.053 48.374 3.626 Q 49.498 3.199 50.669 3.016 Q 51.841 2.832 56.237 2.860 Q 60.632 2.886 61.440 3.025 L 59.000 4.734 Q 56.559 6.443 55.177 7.637 Q 53.795 8.830 53.160 9.512 Q 52.525 10.195 49.856 13.886 Q 47.187 17.576 45.168 20.105 Q 43.150 22.634 41.880 23.961 Q 40.610 25.287 39.340 26.425 Q 38.071 27.562 36.166 28.929 Q 34.262 30.296 33.041 30.991 Q 31.820 31.687 30.649 32.256 Q 29.476 32.826 27.670 33.527 Q 25.863 34.229 24.154 34.758 Q 22.444 35.287 20.638 35.722 Q 18.831 36.158 16.927 36.507 Q 15.022 36.856 12.825 37.148 Q 10.627 37.440 7.307 37.745 Q 3.987 38.050 3.783 37.988 L 3.836 37.939 Q 3.888 37.890 4.963 37.314 Q 6.038 36.738 9.065 34.843 Q 12.093 32.948 14.876 30.989 Q 17.659 29.031 20.860 26.477 Q 24.061 23.925 25.646 22.559 Q 27.231 21.193 29.368 19.139 L 26.493 18.323 Q 23.617 17.508 21.859 16.831 Q 20.101 16.154 18.440 15.363 Q 16.781 14.572 14.925 13.455 Q 13.069 12.337 11.379 11.050 Q 9.688 9.764 8.351 8.533 Q 7.014 7.302 5.687 5.848 Q 4.359 4.392 2.560 1.950 Z M 43.638 24.730 L 43.772 24.815 Q 43.908 24.901 45.189 25.919 Q 46.470 26.938 48.716 28.919 Q 50.963 30.899 52.100 32.099 Q 53.237 33.300 53.784 33.983 Q 54.330 34.667 54.857 35.498 Q 55.384 36.327 55.651 37.038 L 54.429 37.042 Q 53.209 37.046 51.891 36.949 Q 50.572 36.852 49.693 36.701 Q 48.814 36.550 47.788 36.256 Q 46.763 35.961 45.787 35.575 Q 44.810 35.189 43.638 34.562 Q 42.466 33.935 41.441 33.300 Q 40.415 32.665 37.485 30.546 L 37.467 30.370 L 39.039 29.025 Q 40.610 27.681 42.059 26.242 Q 43.507 24.803 43.638 24.730 Z"/></svg>
+              <span>Treemy</span>
+            </a>
+            <nav>
+              <a href="https://treemy.online">Home</a>
+              <a href="https://treemy.online/privacy">Privacy</a>
+              <a href="https://treemy.online/terms">Terms</a>
+              <a href="https://treemy.online/delete-account">Delete Account</a>
+              <a class="active" href="https://treemy.online/support">Support</a>
+            </nav>
+          </div>
+        </header>
+
+        <main>
+          <h1>Treemy Support</h1>
+          <p class="meta">Help, moderation inquiries, security reporting, and account assistance for <strong>treemy.online</strong>.</p>
+
+          <section>
+            <h2>Contact Support</h2>
+            <p>Need help signing in, reporting abuse, appealing a moderation action, or requesting data export/deletion? Reach our team directly:</p>
+            <ul>
+              <li><strong>General Support &amp; Appeals:</strong> <a href="mailto:support@treemy.online">support@treemy.online</a></li>
+              <li><strong>Security Reports:</strong> <a href="mailto:security@treemy.online">security@treemy.online</a></li>
+            </ul>
+          </section>
+
+          <section>
+            <h2>Common Help Topics</h2>
+            <ul>
+              <li><strong>Password Reset:</strong> Use <em>Forgot password?</em> on the sign-in screen of <a href="https://treemy.online">treemy.online</a> or the Treemy app.</li>
+              <li><strong>Export Your Data:</strong> Go to <em>Settings &rarr; Account &rarr; Export my data</em> to download your CAR repository archive.</li>
+              <li><strong>Delete Your Account:</strong> Visit our <a href="https://treemy.online/delete-account">Account Deletion page</a> or open <em>Settings &rarr; Account &rarr; Delete account</em>.</li>
+              <li><strong>Reporting Posts or Accounts:</strong> Open the <code>...</code> menu on any post or profile and select <em>Report</em>.</li>
+            </ul>
+          </section>
+
+          <section>
+            <h2>Policy Links</h2>
+            <ul>
+              <li><a href="https://treemy.online/privacy">Privacy Policy</a></li>
+              <li><a href="https://treemy.online/terms">Terms of Service</a></li>
+              <li><a href="https://treemy.online/delete-account">Account &amp; Data Deletion</a></li>
+            </ul>
+          </section>
+        </main>
+
+        <footer>
+          <span>&copy; 2026 Treemy (treemy.online)</span>
+          <span>Contact: <a href="mailto:support@treemy.online">support@treemy.online</a></span>
+        </footer>
+      </body>
+      </html>
+
+
+services:
+  database:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    mem_limit: 512m
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-pg}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: postgres
+      POSTGRES_INITDB_ARGS: "-A scram-sha-256 --encoding=UTF-8 --lc-collate=C --lc-ctype=C"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    configs:
+      - source: postgres_init_sql
+        target: /docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-pg} -d plc"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+    networks:
+      - treemy_net
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    mem_limit: 128m
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+    networks:
+      - treemy_net
+
+  opensearch:
+    image: itaru2622/bluesky-palomar-opensearch:2026-11-29
+    restart: unless-stopped
+    mem_limit: 1100m
+    environment:
+      cluster.name: treemy-cluster
+      node.name: os-node
+      discovery.type: single-node
+      http.host: 0.0.0.0
+      transport.host: 127.0.0.1
+      bootstrap.memory_lock: "true"
+      plugins.security.disabled: "true"
+      OPENSEARCH_JAVA_OPTS: "-Xms512m -Xmx512m"
+      OPENSEARCH_INITIAL_ADMIN_PASSWORD: ${OPENSEARCH_INITIAL_ADMIN_PASSWORD:?Set OPENSEARCH_INITIAL_ADMIN_PASSWORD in .env}
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+    volumes:
+      - opensearch_data:/usr/share/opensearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:9200/_cluster/health >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+    networks:
+      - treemy_net
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    mem_limit: 256m
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    configs:
+      - source: caddyfile_config
+        target: /etc/caddy/Caddyfile
+      - source: legal_privacy_html
+        target: /srv/legal/privacy.html
+      - source: legal_terms_html
+        target: /srv/legal/terms.html
+      - source: legal_delete_html
+        target: /srv/legal/delete-account.html
+      - source: legal_support_html
+        target: /srv/legal/support.html
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:2019/metrics"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks:
+      treemy_net:
+        aliases:
+          - ${DOMAIN:-treemy.online}
+          - www.${DOMAIN:-treemy.online}
+          - api.${DOMAIN:-treemy.online}
+          - ${PLC_FQDN:-plc.treemy.online}
+          - ${PDS_FQDN:-pds.treemy.online}
+          - ${BSKY_FQDN:-bsky.treemy.online}
+          - ${RELAY_FQDN:-relay.treemy.online}
+          - ${OZONE_FQDN:-ozone.treemy.online}
+          - ${PALOMAR_FQDN:-palomar.treemy.online}
+          - ${VIDEO_FQDN:-video.treemy.online}
+          - ${JETSTREAM_FQDN:-jetstream.treemy.online}
+
+  plc:
+    image: itaru2622/bluesky-did-method-plc:2026-11-29
+    restart: unless-stopped
+    mem_limit: 256m
+    depends_on:
+      database:
+        condition: service_healthy
+    environment:
+      PORT: 2582
+      NODE_ENV: production
+      ENABLE_MIGRATIONS: "true"
+      LOG_ENABLED: "true"
+      LOG_DESTINATION: "1"
+      LOG_LEVEL: info
+      DATABASE_URL: postgres://${POSTGRES_USER:-pg}:${POSTGRES_PASSWORD}@database/plc
+      DB_CREDS_JSON: '{"username":"${POSTGRES_USER:-pg}","password":"${POSTGRES_PASSWORD}","host":"database","port":"5432","database":"plc"}'
+      DB_MIGRATE_CREDS_JSON: '{"username":"${POSTGRES_USER:-pg}","password":"${POSTGRES_PASSWORD}","host":"database","port":"5432","database":"plc"}'
+    healthcheck:
+      test: ["CMD", "node", "-e", "const s=require('net').connect(2582,'127.0.0.1',()=>{s.end();process.exit(0)});s.on('error',()=>process.exit(1));"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+    networks:
+      - treemy_net
+
+  bsync:
+    image: itaru2622/bluesky-atproto-bsync:2026-11-29
+    user: root
+    restart: unless-stopped
+    mem_limit: 256m
+    command: node --enable-source-maps --import=@atproto/bsync/telemetry index.ts
+    depends_on:
+      database:
+        condition: service_healthy
+    environment:
+      BSYNC_PORT: 3002
+      BSYNC_DB_MIGRATE: "1"
+      BSYNC_DB_POSTGRES_SCHEMA: bsync
+      BSYNC_DB_POSTGRES_URL: postgres://${POSTGRES_USER:-pg}:${POSTGRES_PASSWORD}@database/bsync
+      BSYNC_API_KEYS: ${BSYNC_API_KEY:?Set BSYNC_API_KEY in .env}
+      BSYNC_LONG_POLL_TIMEOUT_MS: "10000"
+    volumes:
+      - bsync_cache:/cache
+    healthcheck:
+      test: ["CMD", "node", "-e", "const s=require('net').connect(3002,'127.0.0.1',()=>{s.end();process.exit(0)});s.on('error',()=>process.exit(1));"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+    networks:
+      - treemy_net
+
+  pds:
+    image: itaru2622/bluesky-atproto-pds:2026-11-29
+    user: root
+    restart: unless-stopped
+    mem_limit: 512m
+    depends_on:
+      database:
+        condition: service_healthy
+      plc:
+        condition: service_healthy
+      caddy:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PDS_PORT: 2583
+      PDS_HOSTNAME: ${PDS_FQDN:-pds.treemy.online}
+      PDS_SERVICE_DID: did:web:${PDS_FQDN:-pds.treemy.online}
+      PDS_DID_PLC_URL: https://${PLC_FQDN:-plc.treemy.online}
+      PDS_BSKY_APP_VIEW_URL: https://${BSKY_FQDN:-bsky.treemy.online}
+      PDS_BSKY_APP_VIEW_DID: did:web:${BSKY_FQDN:-bsky.treemy.online}
+      PDS_CRAWLERS: https://${RELAY_FQDN:-relay.treemy.online}
+      PDS_DATA_DIRECTORY: /pds
+      PDS_BLOBSTORE_DISK_LOCATION: /pds/blobs
+      PDS_BLOB_UPLOAD_LIMIT: 314572800
+      PDS_INVITE_REQUIRED: "false"
+      PDS_INVITE_INTERVAL: 604800000
+      PDS_ENABLE_DID_DOC_WITH_SESSION: "true"
+      PDS_DISABLE_SSRF_PROTECTION: "true"
+      PDS_ADMIN_PASSWORD: ${PDS_ADMIN_PASSWORD:?Set PDS_ADMIN_PASSWORD in .env}
+      PDS_JWT_SECRET: ${PDS_JWT_SECRET:?Set PDS_JWT_SECRET in .env}
+      PDS_PLC_ROTATION_KEY_K256_PRIVATE_KEY_HEX: ${PDS_PLC_ROTATION_KEY_K256_PRIVATE_KEY_HEX:?Set PDS_PLC_ROTATION_KEY_K256_PRIVATE_KEY_HEX in .env}
+      PDS_REPO_SIGNING_KEY_K256_PRIVATE_KEY_HEX: ${PDS_REPO_SIGNING_KEY_K256_PRIVATE_KEY_HEX:-}
+      PDS_EMAIL_FROM_ADDRESS: ${PDS_EMAIL_FROM_ADDRESS:-no-reply@treemy.online}
+      PDS_EMAIL_SMTP_URL: ${PDS_EMAIL_SMTP_URL:-}
+      LOG_ENABLED: "true"
+      LOG_DESTINATION: "1"
+      LOG_LEVEL: info
+    volumes:
+      - pds_data:/pds
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:2583/xrpc/_health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 20s
+    networks:
+      - treemy_net
+
+  relay:
+    image: itaru2622/bluesky-indigo-relay:2026-11-29
+    restart: unless-stopped
+    mem_limit: 512m
+    command: /relay serve
+    depends_on:
+      database:
+        condition: service_healthy
+      plc:
+        condition: service_healthy
+      caddy:
+        condition: service_healthy
+    environment:
+      ATP_PLC_HOST: https://${PLC_FQDN:-plc.treemy.online}
+      DATABASE_URL: postgres://${POSTGRES_USER:-pg}:${POSTGRES_PASSWORD}@database/relay
+      DATA_DIR: /data/relay
+      RELAY_PERSIST_DIR: /data/relay/events
+      RELAY_ADMIN_KEY: ${RELAY_ADMIN_KEY:?Set RELAY_ADMIN_KEY in .env}
+      RELAY_API_LISTEN: ":2472"
+      RELAY_METRICS_LISTEN: ":2473"
+      RELAY_NEW_HOSTS_PER_DAY_LIMIT: "10000"
+      RELAY_DEFAULT_REPO_LIMIT: "100000"
+      RELAY_REPLAY_WINDOW: 87600h
+      RELAY_TRUSTED_DOMAINS: "*.${DOMAIN:-treemy.online} ${PDS_FQDN:-pds.treemy.online}"
+      RELAY_DISABLE_REQUEST_CRAWL: "false"
+      RELAY_LENIENT_SYNC_VALIDATION: "true"
+      INDIGO_SSRF_PUBLIC_ONLY_SCENARIO: "false"
+      GOLOG_LOG_LEVEL: info
+    volumes:
+      - relay_data:/data/relay
+    networks:
+      - treemy_net
+
+  bsky:
+    image: itaru2622/bluesky-atproto-bsky:2026-11-29
+    user: root
+    restart: unless-stopped
+    mem_limit: 768m
+    command: node --enable-source-maps --import=@atproto/bsky/telemetry api.ts
+    depends_on:
+      database:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      bsync:
+        condition: service_healthy
+      plc:
+        condition: service_healthy
+      caddy:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 2584
+      ENABLE_MIGRATIONS: ""
+      BSKY_DISABLE_SSRF_PROTECTION: "true"
+      BSKY_ADMIN_PASSWORDS: ${BSKY_ADMIN_PASSWORDS:?Set BSKY_ADMIN_PASSWORDS in .env}
+      BSKY_SERVICE_SIGNING_KEY: ${BSKY_SERVICE_SIGNING_KEY:?Set BSKY_SERVICE_SIGNING_KEY in .env}
+      BSKY_SERVER_DID: did:web:${BSKY_FQDN:-bsky.treemy.online}
+      BSKY_PUBLIC_URL: https://${BSKY_FQDN:-bsky.treemy.online}
+      BSKY_DID_PLC_URL: https://${PLC_FQDN:-plc.treemy.online}
+      DID_PLC_URL: https://${PLC_FQDN:-plc.treemy.online}
+      BSKY_REPO_PROVIDER: wss://${RELAY_FQDN:-relay.treemy.online}
+      BSKY_DB_POSTGRES_SCHEMA: bsky
+      BSKY_DB_POSTGRES_URL: postgres://${POSTGRES_USER:-pg}:${POSTGRES_PASSWORD}@database/bsky
+      BSKY_DATAPLANE_PORT: 3001
+      BSKY_DATAPLANE_URLS: http://bsky:3001
+      BSKY_DATAPLANE_HTTP_VERSION: "1.1"
+      BSKY_BSYNC_URL: http://bsync:3002
+      BSKY_BSYNC_API_KEY: ${BSYNC_API_KEY}
+      BSKY_BSYNC_HTTP_VERSION: "1.1"
+      BSKY_BSYNC_IGNORE_BAD_TLS: "true"
+      BSKY_COURIER_URL: http://fake-courier.example.invalid/
+      BSKY_SEARCH_URL: https://${PALOMAR_FQDN:-palomar.treemy.online}
+      BSKY_SEARCH_V2_OVERRIDE_HEADER: ${BSKY_SEARCH_V2_OVERRIDE_HEADER}
+      BSKY_VIDEO_PLAYLIST_URL_PATTERN: https://${VIDEO_FQDN:-video.treemy.online}/watch/%s/%s/playlist.m3u8
+      BSKY_VIDEO_THUMBNAIL_URL_PATTERN: https://${VIDEO_FQDN:-video.treemy.online}/watch/%s/%s/thumbnail.jpg
+      MOD_SERVICE_DID: did:web:${OZONE_FQDN:-ozone.treemy.online}
+      BSKY_LABELS_FROM_ISSUER_DIDS: did:web:${OZONE_FQDN:-ozone.treemy.online}
+      BSKY_BLOB_CACHE_LOC: /cache/
+      REDIS_HOST: redis
+      LOG_ENABLED: "true"
+      LOG_DESTINATION: "1"
+      LOG_LEVEL: info
+    volumes:
+      - bsky_cache:/cache
+    healthcheck:
+      test: ["CMD", "node", "-e", "const s=require('net').connect(2584,'127.0.0.1',()=>{s.end();process.exit(0)});s.on('error',()=>process.exit(1));"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 25s
+    networks:
+      - treemy_net
+
+  palomar:
+    image: itaru2622/bluesky-palomar:2026-11-29
+    restart: unless-stopped
+    mem_limit: 384m
+    depends_on:
+      database:
+        condition: service_healthy
+      opensearch:
+        condition: service_healthy
+      caddy:
+        condition: service_healthy
+    environment:
+      ATP_RELAY_HOST: wss://${RELAY_FQDN:-relay.treemy.online}
+      ATP_PLC_HOST: https://${PLC_FQDN:-plc.treemy.online}
+      DATABASE_URL: postgres://${POSTGRES_USER:-pg}:${POSTGRES_PASSWORD}@database/palomar
+      OPENSEARCH_INITIAL_ADMIN_PASSWORD: ${OPENSEARCH_INITIAL_ADMIN_PASSWORD}
+      ES_HOSTS: http://admin:${OPENSEARCH_INITIAL_ADMIN_PASSWORD}@opensearch:9200
+      ES_INSECURE_SSL: "true"
+      ES_USERNAME: ""
+      ES_PASSWORD: ""
+      PALOMAR_BIND: 0.0.0.0:3999
+      INDIGO_SSRF_PUBLIC_ONLY_SCENARIO: "false"
+    networks:
+      - treemy_net
+
+  ozone:
+    image: itaru2622/bluesky-ozone:2026-11-29
+    restart: unless-stopped
+    mem_limit: 512m
+    command: boot.sh node /usr/src/ozone/service
+    depends_on:
+      database:
+        condition: service_healthy
+      plc:
+        condition: service_healthy
+      bsky:
+        condition: service_healthy
+      caddy:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      OZONE_DEV_MODE: "false"
+      OZONE_PORT: 3000
+      OZONE_SERVER_DID: did:web:${OZONE_FQDN:-ozone.treemy.online}
+      OZONE_PUBLIC_URL: https://${OZONE_FQDN:-ozone.treemy.online}
+      OZONE_ADMIN_HANDLE: ${OZONE_ADMIN_HANDLE:-mod.treemy.online}
+      OZONE_ADMIN_DIDS: ${OZONE_ADMIN_DIDS:-}
+      OZONE_ADMIN_PASSWORD: ${OZONE_ADMIN_PASSWORD:?Set OZONE_ADMIN_PASSWORD in .env}
+      OZONE_SIGNING_KEY_HEX: ${OZONE_SIGNING_KEY_HEX:?Set OZONE_SIGNING_KEY_HEX in .env}
+      OZONE_DB_POSTGRES_URL: postgres://${POSTGRES_USER:-pg}:${POSTGRES_PASSWORD}@database/ozone
+      OZONE_DB_POSTGRES_SCHEMA: ozone
+      OZONE_DB_MIGRATE: "1"
+      OZONE_DID_PLC_URL: https://${PLC_FQDN:-plc.treemy.online}
+      OZONE_APPVIEW_DID: did:web:${BSKY_FQDN:-bsky.treemy.online}
+      OZONE_APPVIEW_URL: https://${BSKY_FQDN:-bsky.treemy.online}
+      OZONE_APPVIEW_PUSH_EVENTS: "true"
+      OZONE_PDS_DID: did:web:${PDS_FQDN:-pds.treemy.online}
+      OZONE_PDS_URL: https://${PDS_FQDN:-pds.treemy.online}
+      NEXT_PUBLIC_PLC_DIRECTORY_URL: https://${PLC_FQDN:-plc.treemy.online}
+      NEXT_PUBLIC_OZONE_SERVICE_DID: did:web:${OZONE_FQDN:-ozone.treemy.online}
+      NEXT_PUBLIC_OZONE_PUBLIC_URL: https://${OZONE_FQDN:-ozone.treemy.online}
+      NEXT_PUBLIC_SOCIAL_APP_DOMAIN: ${DOMAIN:-treemy.online}
+      NEXT_PUBLIC_SOCIAL_APP_URL: https://${DOMAIN:-treemy.online}
+      NEXT_PUBLIC_HANDLE_RESOLVER_URL: https://${BSKY_FQDN:-bsky.treemy.online}
+      PLACEHOLDER2REAL: "NEXT_PUBLIC_PLC_DIRECTORY_URL NEXT_PUBLIC_OZONE_SERVICE_DID NEXT_PUBLIC_OZONE_PUBLIC_URL NEXT_PUBLIC_SOCIAL_APP_DOMAIN NEXT_PUBLIC_SOCIAL_APP_URL NEXT_PUBLIC_HANDLE_RESOLVER_URL"
+      REWRITE_TARGETS: "/usr/src/ozone/.next/*/*/*.js /usr/src/ozone/.next/*/*/*/*.js"
+      LOG_ENABLED: "1"
+      LOG_DESTINATION: "1"
+      LOG_LEVEL: info
+    networks:
+      - treemy_net
+
+  jetstream:
+    image: itaru2622/bluesky-jetstream:2026-11-29
+    restart: unless-stopped
+    mem_limit: 256m
+    depends_on:
+      relay:
+        condition: service_started
+      caddy:
+        condition: service_healthy
+    environment:
+      JETSTREAM_WS_URL: wss://${RELAY_FQDN:-relay.treemy.online}/xrpc/com.atproto.sync.subscribeRepos
+      JETSTREAM_DATA_DIR: /data
+      JETSTREAM_LISTEN_ADDR: ":6008"
+      JETSTREAM_METRICS_LISTEN_ADDR: ":6009"
+      JETSTREAM_LIVENESS_TTL: 96h
+    volumes:
+      - jetstream_data:/data
+    networks:
+      - treemy_net
+
+  video:
+    image: itaru2622/bluesky-video:2026-11-29
+    restart: unless-stopped
+    mem_limit: 512m
+    depends_on:
+      plc:
+        condition: service_healthy
+      bsky:
+        condition: service_healthy
+      caddy:
+        condition: service_healthy
+    environment:
+      PORT: 3000
+      SERVER_HOSTNAME: ${VIDEO_FQDN:-video.treemy.online}
+      FRONTEND_URL: https://${DOMAIN:-treemy.online}
+      APPVIEW_URL: https://${BSKY_FQDN:-bsky.treemy.online}
+      ATPROTO_PLC_URL: https://${PLC_FQDN:-plc.treemy.online}
+      ALLOWED_AUDIENCES: did:web:${PDS_FQDN:-pds.treemy.online}
+      DB_PATH: /data/db/data.db
+      VIDEO_UPLOAD_TMP_DIR: /data/upload_tmp
+      VIDEO_CONVERT_DIR: /data/conv
+      VIDEO_THUMBNAIL_CMD_GET: "ffmpeg -ss 00:00:01.000 -i %s -vframes 1 -vf scale=480:-2 -y %s"
+      VIDEO_CONV_CMD_ENCODE: "ffmpeg -i %s -c:v libx264 -profile:v main -start_number 0 -hls_time 10 -hls_list_size 0 -f hls -hls_segment_filename %s %s"
+      VIDEO_CONV_CMD_STREAM_COPY: "ffmpeg -i %s -c:v copy -c:a copy -start_number 0 -hls_time 10 -hls_list_size 0 -f hls -hls_segment_filename %s %s"
+      VIDEO_CACHE_MAX_AGE: 30m
+    volumes:
+      - video_data:/data
+    networks:
+      - treemy_net
+
+  social-app:
+    image: ghcr.io/kabirnile/treemy-social-app:latest
+    restart: unless-stopped
+    mem_limit: 256m
+    depends_on:
+      bsky:
+        condition: service_healthy
+      caddy:
+        condition: service_healthy
+    environment:
+      HTTP_ADDRESS: ":8100"
+      ATP_APPVIEW_HOST: https://${BSKY_FQDN:-bsky.treemy.online}
+      CORS_ALLOWED_ORIGINS: https://${DOMAIN:-treemy.online}
+      STATIC_CDN_HOST: ""
+      FEATURE_GATE_BOOTSTRAP: "false"
+      GOLOG_LOG_LEVEL: info
+      LOG_LEVEL: info
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:8100/"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 10s
+    networks:
+      - treemy_net
+
+  relay-init:
+    image: curlimages/curl:8.10.1
+    restart: on-failure
+    depends_on:
+      pds:
+        condition: service_healthy
+      caddy:
+        condition: service_healthy
+      relay:
+        condition: service_started
+    environment:
+      RELAY_ADMIN_KEY: ${RELAY_ADMIN_KEY}
+      PDS_FQDN: ${PDS_FQDN:-pds.treemy.online}
+    command:
+      - sh
+      - -c
+      - |
+        sleep 5
+        curl -sf -u "admin:$$RELAY_ADMIN_KEY" -X POST "http://relay:2472/admin/subs/setPerDayLimit?limit=10000" >/dev/null || true
+        curl -sf -X POST -H "Content-Type: application/json" -d '{"hostname":"'"$$PDS_FQDN"'"}' "http://relay:2472/xrpc/com.atproto.sync.requestCrawl" || exit 1
+    networks:
+      - treemy_net

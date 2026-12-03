@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, viewport-fit=cover">
+  <meta name="referrer" content="origin-when-cross-origin">
+  <!--
+    Preconnect to Treemy services
+  -->
+  <link rel="preconnect" href="https://pds.treemy.online">
+  <link rel="preconnect" href="https://bsky.treemy.online">
+  <title>{%- block head_title -%}Treemy{%- endblock -%}</title>
+
+  <!-- Treemy Network Web Shell -->
+
+  {% include "fonts.html" %}
+
+  <style>
+    /**
+     * Minimum styles required to render splash.
+     *
+     * ALL OTHER STYLES BELONG IN `src/style.css`
+     *
+     * THIS NEEDS TO BE DUPLICATED IN `bskyweb/templates/base.html`
+     */
+    html,
+    body {
+      margin: 0px;
+      padding: 0px;
+      font-family: InterVariable, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Liberation Sans', Helvetica, Arial, sans-serif;
+      text-rendering: optimizeLegibility;
+      /* Platform-specific reset */
+      -webkit-overflow-scrolling: touch;
+      -webkit-text-size-adjust: 100%;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      -ms-overflow-style: scrollbar;
+      font-synthesis-weight: none;
+    }
+    :root {
+      --text: black;
+      --background: white;
+      --backgroundLight: #e2e7ee;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        color-scheme: dark;
+        --text: white;
+        --background: black;
+        --backgroundLight: #232e3e;
+      }
+    }
+    html,
+    body,
+    #root {
+      display: flex;
+      flex: 1 0 auto;
+      min-height: 100%;
+      width: 100%;
+    }
+    html.theme--light,
+    html.theme--light body,
+    html.theme--light #root {
+      background-color: white;
+      --text: black;
+      --background: white;
+      --backgroundLight: #EBEBEB;
+    }
+    html.theme--dark,
+    html.theme--dark body,
+    html.theme--dark #root {
+      color-scheme: dark;
+      background-color: #000000;
+      --text: white;
+      --background: #000000;
+      --backgroundLight: #141414;
+    }
+    html.theme--dim,
+    html.theme--dim body,
+    html.theme--dim #root {
+      color-scheme: dark;
+      background-color: #000000;
+      --text: white;
+      --background: #000000;
+      --backgroundLight: #141414;
+    }
+    #splash {
+      display: flex;
+      position: fixed;
+      top: 0;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      align-items: center;
+      justify-content: center;
+    }
+    #splash svg {
+      position: relative;
+      top: -50px;
+      width: 100px;
+    }
+    /**
+     * We need these styles to prevent shifting due to scrollbar show/hide on
+     * OSs that have them enabled by default. This also handles cases where the
+     * screen wouldn't otherwise scroll, and therefore hide the scrollbar and
+     * shift the content, by forcing the page to show a scrollbar.
+     */
+    body {
+      width: 100%;
+      overflow-y: scroll;
+    }
+  </style>
+  <script>
+    const theme = localStorage.getItem('ALF_THEME')
+    if (theme) {
+      document.documentElement.classList.add(`theme--${theme}`)
+    }
+  </script>
+
+  {% if featureGateBootstrap %}
+  <script id="bsky-app-config" type="application/json">{{ featureGateBootstrap|safe }}</script>
+  {% endif %}
+  {% include "scripts.html" %}
+  <link rel="apple-touch-icon" sizes="180x180" href="{{ staticCDNHost }}/static/apple-touch-icon.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="{{ staticCDNHost }}/static/favicon-32x32.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="{{ staticCDNHost }}/static/favicon-16x16.png">
+  <link rel="mask-icon" href="{{ staticCDNHost }}/static/safari-pinned-tab.svg" color="#000000">
+  <meta name="theme-color" content="#000000">
+  <meta name="application-name" content="Treemy">
+  <meta name="generator" content="bskyweb">
+  {% if noindex %}<meta name="robots" content="noindex{% if nofollow %}, nofollow{% endif %}">{% endif %}
+  <meta property="og:site_name" content="Treemy">
+  <meta property="og:logo" content="{{ favicon }}">
+  <link type="application/activity+json" href="" />
+
+  {% block html_head_extra -%}{%- endblock %}
+</head>
+<body>
+{%- block body_all %}
+  <div id="splash">
+    <!-- Treemy SVG -->
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 40" style="color: var(--text, #FFFFFF);"><path fill="currentColor" fill-rule="evenodd" clip-rule="evenodd" d="treemyMono"/></svg>
+  </div>
+  <div id="root">
+  </div>
+
+  <noscript>
+    {% block noscript_extra %}{% endblock %}
+    <div data-nosnippet>
+      <p lang="en">Enable JavaScript to use Treemy.</p>
+      <p lang="en">Learn more about Treemy at <a href="https://treemy.online">treemy.online</a>.</p>
+    </div>
+  </noscript>
+{% endblock -%}
+</body>
+</html>
