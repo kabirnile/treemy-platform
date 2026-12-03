@@ -111,13 +111,14 @@ jobs:
               -dname "CN=Treemy, O=Treemy, L=Internet, C=US"
             echo ">>> Generated ephemeral release keystore (set ANDROID_KEYSTORE_* secrets for Play Store uploads)."
           fi
-          printf '%s\n' \
+          printf '\n%s\n' \
             "TREEMY_UPLOAD_STORE_FILE=treemy-release.keystore" \
             "TREEMY_UPLOAD_KEY_ALIAS=${ALIAS_NAME}" \
             "TREEMY_UPLOAD_STORE_PASSWORD=${STORE_PW}" \
             "TREEMY_UPLOAD_KEY_PASSWORD=${KEY_PW}" \
             >> android/gradle.properties
           node -e 'const fs=require("fs");const p="android/app/build.gradle";let g=fs.readFileSync(p,"utf8");if(!g.includes("TREEMY_UPLOAD_STORE_FILE")){g=g.replace(/signingConfigs\s*\{/,"signingConfigs {\n        release {\n            if (project.hasProperty(\"TREEMY_UPLOAD_STORE_FILE\")) {\n                storeFile file(TREEMY_UPLOAD_STORE_FILE)\n                storePassword TREEMY_UPLOAD_STORE_PASSWORD\n                keyAlias TREEMY_UPLOAD_KEY_ALIAS\n                keyPassword TREEMY_UPLOAD_KEY_PASSWORD\n            }\n        }");g=g.replace(/(buildTypes\s*\{[\s\S]*?release\s*\{[\s\S]*?)signingConfig signingConfigs\.debug/,"$1signingConfig signingConfigs.release");fs.writeFileSync(p,g,"utf8");}'
+          grep -n -C 6 "signingConfig" android/app/build.gradle || true
 
       - name: Compile signed Release APK and Play Store AAB
         working-directory: social-app/android
